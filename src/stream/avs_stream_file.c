@@ -67,6 +67,23 @@ avs_error_t avs_stream_file_seek(avs_stream_t *stream,
     return avs_errno(AVS_ENOTSUP);
 }
 
+avs_error_t avs_stream_file_get_file_pointer(avs_stream_t *stream,
+                                             FILE **out_fstream) {
+    if (!out_fstream) {
+        return avs_errno(AVS_EINVAL);
+    }
+
+    const avs_stream_v_table_extension_file_t *ext =
+            (const avs_stream_v_table_extension_file_t *)
+                    avs_stream_v_table_find_extension(
+                            stream, AVS_STREAM_V_TABLE_EXTENSION_FILE);
+    if (ext) {
+        *out_fstream = ext->get_file_pointer(stream);
+        return AVS_OK;
+    }
+    return avs_errno(AVS_ENOTSUP);
+}
+
 static avs_error_t stream_file_write_some(avs_stream_t *stream_,
                                           const void *buffer,
                                           size_t *inout_data_length) {
@@ -194,6 +211,11 @@ static avs_error_t stream_file_length(avs_stream_t *stream,
     return avs_is_ok(err) ? seek_err : err;
 }
 
+static FILE *stream_get_file_pointer(avs_stream_t *stream) {
+    avs_stream_file_t *file = (avs_stream_file_t *) stream;
+    return file->fp;
+}
+
 static const avs_stream_v_table_t file_stream_vtable = {
     .write_some = stream_file_write_some,
     .read = stream_file_read,
@@ -208,7 +230,8 @@ static const avs_stream_v_table_t file_stream_vtable = {
                               stream_file_offset } },
                     { AVS_STREAM_V_TABLE_EXTENSION_FILE,
                       &(const avs_stream_v_table_extension_file_t) {
-                              stream_file_length, stream_file_seek } },
+                              stream_file_length, stream_file_seek,
+                              stream_get_file_pointer } },
                     AVS_STREAM_V_TABLE_EXTENSION_NULL }
 };
 

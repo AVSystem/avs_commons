@@ -96,40 +96,78 @@ struct avs_persistence_context_vtable_struct {
               defined(AVS_COMMONS_WITH_AVS_RBTREE) */
 };
 
+//// INTEGRITY CALCULATIONS CRC-32/ISO-HDLC ////////////////////////////////////
+
+static uint32_t crc32_init(void) {
+    return UINT32_C(0xffffffff);
+}
+
+static uint32_t crc32_update(uint32_t crc, const void *data, size_t size) {
+    const unsigned char *bytes = (const unsigned char *) data;
+
+    for (size_t i = 0; i < size; ++i) {
+        crc ^= bytes[i];
+
+        for (unsigned bit = 0; bit < 8; ++bit) {
+            if (crc & 1u) {
+                crc = (crc >> 1) ^ UINT32_C(0xedb88320);
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+
+    return crc;
+}
+static uint32_t crc32_finalize(uint32_t crc) {
+    return crc ^ UINT32_C(0xffffffff);
+}
+
 //// PERSIST ///////////////////////////////////////////////////////////////////
 
 static avs_error_t persist_bool(avs_persistence_context_t *ctx, bool *value) {
     AVS_STATIC_ASSERT(sizeof(*value) == 1, bool_is_1byte);
+    ctx->checksum = crc32_update(ctx->checksum, (const void *) value, 1);
     return avs_stream_write(ctx->stream, value, 1);
 }
 
 static avs_error_t persist_bytes(avs_persistence_context_t *ctx,
                                  void *buffer,
                                  size_t buffer_size) {
+    ctx->checksum =
+            crc32_update(ctx->checksum, (const void *) buffer, buffer_size);
     return avs_stream_write(ctx->stream, buffer, buffer_size);
 }
 
 static avs_error_t persist_u16(avs_persistence_context_t *ctx,
                                uint16_t *value) {
     const uint16_t tmp = avs_convert_be16(*value);
+    ctx->checksum =
+            crc32_update(ctx->checksum, (const void *) &tmp, sizeof(tmp));
     return avs_stream_write(ctx->stream, &tmp, sizeof(tmp));
 }
 
 static avs_error_t persist_u32(avs_persistence_context_t *ctx,
                                uint32_t *value) {
     const uint32_t tmp = avs_convert_be32(*value);
+    ctx->checksum =
+            crc32_update(ctx->checksum, (const void *) &tmp, sizeof(tmp));
     return avs_stream_write(ctx->stream, &tmp, sizeof(tmp));
 }
 
 static avs_error_t persist_u64(avs_persistence_context_t *ctx,
                                uint64_t *value) {
     const uint64_t tmp = avs_convert_be64(*value);
+    ctx->checksum =
+            crc32_update(ctx->checksum, (const void *) &tmp, sizeof(tmp));
     return avs_stream_write(ctx->stream, &tmp, sizeof(tmp));
 }
 
 static avs_error_t persist_float(avs_persistence_context_t *ctx, float *value) {
     const uint32_t value_be = avs_htonf(*value);
     AVS_STATIC_ASSERT(sizeof(*value) == sizeof(value_be), float_is_32);
+    ctx->checksum = crc32_update(ctx->checksum, (const void *) &value_be,
+                                 sizeof(value_be));
     return avs_stream_write(ctx->stream, &value_be, sizeof(value_be));
 }
 
@@ -137,6 +175,8 @@ static avs_error_t persist_double(avs_persistence_context_t *ctx,
                                   double *value) {
     const uint64_t value_be = avs_htond(*value);
     AVS_STATIC_ASSERT(sizeof(*value) == sizeof(value_be), double_is_64);
+    ctx->checksum = crc32_update(ctx->checksum, (const void *) &value_be,
+                                 sizeof(value_be));
     return avs_stream_write(ctx->stream, &value_be, sizeof(value_be));
 }
 
@@ -250,19 +290,31 @@ static const struct avs_persistence_context_vtable_struct STORE_VTABLE = {
 
 static avs_error_t restore_bool(avs_persistence_context_t *ctx, bool *out) {
     AVS_STATIC_ASSERT(sizeof(*out) == 1, bool_is_1byte);
-    return avs_stream_read_reliably(ctx->stream, out, 1);
+    avs_error_t err = avs_stream_read_reliably(ctx->stream, out, 1);
+    if (avs_is_ok(err)) {
+        ctx->checksum = crc32_update(ctx->checksum, (const void *) out, 1);
+    }
+    return err;
 }
 
 static avs_error_t restore_bytes(avs_persistence_context_t *ctx,
                                  void *buffer,
                                  size_t buffer_size) {
-    return avs_stream_read_reliably(ctx->stream, buffer, buffer_size);
+    avs_error_t err =
+            avs_stream_read_reliably(ctx->stream, buffer, buffer_size);
+    if (avs_is_ok(err)) {
+        ctx->checksum =
+                crc32_update(ctx->checksum, (const void *) buffer, buffer_size);
+    }
+    return err;
 }
 
 static avs_error_t restore_u16(avs_persistence_context_t *ctx, uint16_t *out) {
     uint16_t tmp;
     avs_error_t err = avs_stream_read_reliably(ctx->stream, &tmp, sizeof(tmp));
-    if (avs_is_ok(err) && out) {
+    if (avs_is_ok(err)) {
+        ctx->checksum =
+                crc32_update(ctx->checksum, (const void *) &tmp, sizeof(tmp));
         *out = avs_convert_be16(tmp);
     }
     return err;
@@ -272,6 +324,8 @@ static avs_error_t restore_u32(avs_persistence_context_t *ctx, uint32_t *out) {
     uint32_t tmp;
     avs_error_t err = avs_stream_read_reliably(ctx->stream, &tmp, sizeof(tmp));
     if (avs_is_ok(err)) {
+        ctx->checksum =
+                crc32_update(ctx->checksum, (const void *) &tmp, sizeof(tmp));
         *out = avs_convert_be32(tmp);
     }
     return err;
@@ -281,6 +335,8 @@ static avs_error_t restore_u64(avs_persistence_context_t *ctx, uint64_t *out) {
     uint64_t tmp;
     avs_error_t err = avs_stream_read_reliably(ctx->stream, &tmp, sizeof(tmp));
     if (avs_is_ok(err)) {
+        ctx->checksum =
+                crc32_update(ctx->checksum, (const void *) &tmp, sizeof(tmp));
         *out = avs_convert_be64(tmp);
     }
     return err;
@@ -291,6 +347,8 @@ static avs_error_t restore_float(avs_persistence_context_t *ctx, float *out) {
     AVS_STATIC_ASSERT(sizeof(*out) == sizeof(tmp), float_is_32);
     avs_error_t err = avs_stream_read_reliably(ctx->stream, &tmp, sizeof(tmp));
     if (avs_is_ok(err)) {
+        ctx->checksum =
+                crc32_update(ctx->checksum, (const void *) &tmp, sizeof(tmp));
         *out = avs_ntohf(tmp);
     }
     return err;
@@ -301,6 +359,8 @@ static avs_error_t restore_double(avs_persistence_context_t *ctx, double *out) {
     AVS_STATIC_ASSERT(sizeof(*out) == sizeof(tmp), double_is_64);
     avs_error_t err = avs_stream_read_reliably(ctx->stream, &tmp, sizeof(tmp));
     if (avs_is_ok(err)) {
+        ctx->checksum =
+                crc32_update(ctx->checksum, (const void *) &tmp, sizeof(tmp));
         *out = avs_ntohd(tmp);
     }
     return err;
@@ -471,7 +531,8 @@ avs_persistence_context_t
 avs_persistence_store_context_create(avs_stream_t *stream) {
     return (avs_persistence_context_t) {
         .vtable = &STORE_VTABLE,
-        .stream = stream
+        .stream = stream,
+        .checksum = crc32_init()
     };
 }
 
@@ -479,7 +540,8 @@ avs_persistence_context_t
 avs_persistence_restore_context_create(avs_stream_t *stream) {
     return (avs_persistence_context_t) {
         .vtable = &RESTORE_VTABLE,
-        .stream = stream
+        .stream = stream,
+        .checksum = crc32_init()
     };
 }
 
@@ -495,6 +557,9 @@ avs_error_t avs_persistence_u8(avs_persistence_context_t *ctx, uint8_t *value) {
     if (!ctx) {
         return avs_errno(AVS_EBADF);
     }
+    if (!value) {
+        return avs_errno(AVS_EINVAL);
+    }
     return ctx->vtable->handle_bytes(ctx, value, sizeof(*value));
 }
 
@@ -502,6 +567,9 @@ avs_error_t avs_persistence_u16(avs_persistence_context_t *ctx,
                                 uint16_t *value) {
     if (!ctx) {
         return avs_errno(AVS_EBADF);
+    }
+    if (!value) {
+        return avs_errno(AVS_EINVAL);
     }
     return ctx->vtable->handle_u16(ctx, value);
 }
@@ -511,6 +579,9 @@ avs_error_t avs_persistence_u32(avs_persistence_context_t *ctx,
     if (!ctx) {
         return avs_errno(AVS_EBADF);
     }
+    if (!value) {
+        return avs_errno(AVS_EINVAL);
+    }
     return ctx->vtable->handle_u32(ctx, value);
 }
 
@@ -519,12 +590,18 @@ avs_error_t avs_persistence_u64(avs_persistence_context_t *ctx,
     if (!ctx) {
         return avs_errno(AVS_EBADF);
     }
+    if (!value) {
+        return avs_errno(AVS_EINVAL);
+    }
     return ctx->vtable->handle_u64(ctx, value);
 }
 
 avs_error_t avs_persistence_i8(avs_persistence_context_t *ctx, int8_t *value) {
     if (!ctx) {
         return avs_errno(AVS_EBADF);
+    }
+    if (!value) {
+        return avs_errno(AVS_EINVAL);
     }
     return ctx->vtable->handle_bytes(ctx, value, sizeof(*value));
 }
@@ -548,6 +625,9 @@ avs_error_t avs_persistence_bool(avs_persistence_context_t *ctx, bool *value) {
     if (!ctx) {
         return avs_errno(AVS_EBADF);
     }
+    if (!value) {
+        return avs_errno(AVS_EINVAL);
+    }
     return ctx->vtable->handle_bool(ctx, value);
 }
 
@@ -557,6 +637,9 @@ avs_error_t avs_persistence_bytes(avs_persistence_context_t *ctx,
     if (!ctx) {
         return avs_errno(AVS_EBADF);
     }
+    if (!buffer) {
+        return avs_errno(AVS_EINVAL);
+    }
     return ctx->vtable->handle_bytes(ctx, buffer, buffer_size);
 }
 
@@ -565,6 +648,9 @@ avs_error_t avs_persistence_float(avs_persistence_context_t *ctx,
     if (!ctx) {
         return avs_errno(AVS_EBADF);
     }
+    if (!value) {
+        return avs_errno(AVS_EINVAL);
+    }
     return ctx->vtable->handle_float(ctx, value);
 }
 
@@ -572,6 +658,9 @@ avs_error_t avs_persistence_double(avs_persistence_context_t *ctx,
                                    double *value) {
     if (!ctx) {
         return avs_errno(AVS_EBADF);
+    }
+    if (!value) {
+        return avs_errno(AVS_EINVAL);
     }
     return ctx->vtable->handle_double(ctx, value);
 }
@@ -582,6 +671,9 @@ avs_error_t avs_persistence_sized_buffer(avs_persistence_context_t *ctx,
     if (!ctx) {
         return avs_errno(AVS_EBADF);
     }
+    if (!data_ptr || !size_ptr) {
+        return avs_errno(AVS_EINVAL);
+    }
     return ctx->vtable->handle_sized_buffer(ctx, data_ptr, size_ptr);
 }
 
@@ -589,6 +681,9 @@ avs_error_t avs_persistence_string(avs_persistence_context_t *ctx,
                                    char **string_ptr) {
     if (!ctx) {
         return avs_errno(AVS_EBADF);
+    }
+    if (!string_ptr) {
+        return avs_errno(AVS_EINVAL);
     }
     return ctx->vtable->handle_string(ctx, string_ptr);
 }
@@ -729,6 +824,12 @@ avs_error_t avs_persistence_sorted_set(
 avs_error_t avs_persistence_magic(avs_persistence_context_t *ctx,
                                   const void *magic,
                                   size_t magic_size) {
+    if (!ctx) {
+        return avs_errno(AVS_EBADF);
+    }
+    if (!magic) {
+        return avs_errno(AVS_EINVAL);
+    }
     if (magic_size == 0) {
         return AVS_OK;
     } else if (avs_persistence_direction(ctx) == AVS_PERSISTENCE_STORE) {
@@ -754,6 +855,12 @@ avs_error_t avs_persistence_version(avs_persistence_context_t *ctx,
                                     uint8_t *version_number,
                                     const uint8_t *supported_versions,
                                     size_t supported_versions_count) {
+    if (!ctx) {
+        return avs_errno(AVS_EBADF);
+    }
+    if (!version_number || !supported_versions) {
+        return avs_errno(AVS_EINVAL);
+    }
     avs_error_t err = avs_persistence_u8(ctx, version_number);
     if (avs_is_err(err) || ctx->vtable != &RESTORE_VTABLE) {
         return err;
@@ -768,6 +875,11 @@ avs_error_t avs_persistence_version(avs_persistence_context_t *ctx,
     LOG(ERROR, _("Unsupported version number: ") "%u",
         (unsigned) *version_number);
     return avs_errno(AVS_EBADMSG);
+}
+
+uint32_t avs_persistence_get_checksum(avs_persistence_context_t *ctx) {
+    assert(ctx);
+    return crc32_finalize(ctx->checksum);
 }
 
 #    ifdef AVS_UNIT_TESTING

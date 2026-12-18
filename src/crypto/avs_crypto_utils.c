@@ -708,7 +708,7 @@ const avs_crypto_pki_x509_name_key_t AVS_CRYPTO_PKI_X509_NAME_O = {
 
 const avs_crypto_pki_x509_name_key_t AVS_CRYPTO_PKI_X509_NAME_C = {
     .oid = (const avs_crypto_asn1_oid_t *) "\x06\x03\x55\x04\x06",
-    .value_id_octet = 0x0C // UTF8String
+    .value_id_octet = 0x13 // PrintableString
 };
 
 bool _avs_crypto_aead_parameters_valid(size_t key_len,

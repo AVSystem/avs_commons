@@ -66,6 +66,7 @@ AVS_UNIT_TEST(avs_crypto_pki_ec, test_ec_gen) {
 
 AVS_UNIT_TEST(avs_crypto_pki_ec, test_csr_create) {
 #define TEST_CN "avs_crypto_pki_ec_test_csr_create"
+#define TEST_COUNTRY "PL"
     avs_crypto_prng_ctx_t *prng_ctx = avs_crypto_prng_new(NULL, NULL);
     AVS_UNIT_ASSERT_NOT_NULL(prng_ctx);
 
@@ -83,21 +84,26 @@ AVS_UNIT_TEST(avs_crypto_pki_ec, test_csr_create) {
                                                     NULL);
     AVS_UNIT_ASSERT_SUCCESS(avs_crypto_pki_csr_create(
             prng_ctx, &key_info, "SHA256",
-            AVS_CRYPTO_PKI_X509_NAME({ AVS_CRYPTO_PKI_X509_NAME_CN, TEST_CN }),
+            AVS_CRYPTO_PKI_X509_NAME({ AVS_CRYPTO_PKI_X509_NAME_CN, TEST_CN },
+                                     { AVS_CRYPTO_PKI_X509_NAME_C,
+                                       TEST_COUNTRY }),
             csr, &csr_size));
 
     avs_crypto_prng_free(&prng_ctx);
-
     // The resulting data shall look like this:
     //
     // SEQUENCE (3 elem)                                         30 81 ??
-    //   SEQUENCE (4 elem)                                       30 81 8E
+    //   SEQUENCE (4 elem)                                       30 81 9B
     //     INTEGER 0                                             02 01 00
-    //     SEQUENCE (1 elem)                                     30 2C
+    //     SEQUENCE (2 elem)                                     30 39
     //       SET (1 elem)                                        31 2A
     //         SEQUENCE (2 elem)                                 30 28
     //           OBJECT IDENTIFIER 2.5.4.3 commonName            06 03 55 04 03
     //           UTF8String avs_crypto_pki_ec_test_csr_create    0C 21 [string]
+    //       SET (1 elem)                                        31 0B
+    //         SEQUENCE (2 elem)                                 30 09
+    //           OBJECT IDENTIFIER 2.5.4.6 countryName           06 03 55 04 06
+    //           PrintableString PL                              13 02 [string]
     //     SEQUENCE (2 elem)                                     30 59
     //       SEQUENCE (2 elem)                                   30 13
     //         OBJECT IDENTIFIER 1.2.840.10045.2.1 ecPublicKey   06 07 2A 86 48
@@ -115,26 +121,27 @@ AVS_UNIT_TEST(avs_crypto_pki_ec, test_csr_create) {
     //       INTEGER (max 256 bit)                               02 ??
     //       INTEGER (max 256 bit)                               02 ??
 
-    AVS_UNIT_ASSERT_TRUE(csr_size > 169);
-    AVS_UNIT_ASSERT_TRUE(csr_size <= 237);
+    AVS_UNIT_ASSERT_TRUE(csr_size > 182);
+    AVS_UNIT_ASSERT_TRUE(csr_size <= 250);
     AVS_UNIT_ASSERT_EQUAL_BYTES(csr, "\x30\x81");
     AVS_UNIT_ASSERT_EQUAL(csr[2], csr_size - 3);
     AVS_UNIT_ASSERT_EQUAL_BYTES(
-            &csr[3], "\x30\x81\x8E\x02\x01\x00\x30\x2C\x31\x2A\x30\x28\x06\x03"
+            &csr[3], "\x30\x81\x9B\x02\x01\x00\x30\x39\x31\x2A\x30\x28\x06\x03"
                      "\x55\x04\x03\x0C\x21" TEST_CN
+                     "\x31\x0B\x30\x09\x06\x03\x55\x04\x06\x13\x02" TEST_COUNTRY
                      "\x30\x59\x30\x13\x06\x07\x2A\x86\x48\xCE\x3D\x02\x01\x06"
                      "\x08\x2A\x86\x48\xCE\x3D\x03\x01\x07\x03\x42");
-    AVS_UNIT_ASSERT_EQUAL_BYTES(&csr[146], "\xA0\x00\x30");
-    AVS_UNIT_ASSERT_TRUE(csr[149] == 0x0A || csr[149] == 0x0C);
-    bool has_additional_null_md = (csr[149] == 0x0C);
-    AVS_UNIT_ASSERT_EQUAL_BYTES(&csr[150],
+    AVS_UNIT_ASSERT_EQUAL_BYTES(&csr[159], "\xA0\x00\x30");
+    AVS_UNIT_ASSERT_TRUE(csr[162] == 0x0A || csr[162] == 0x0C);
+    bool has_additional_null_md = (csr[162] == 0x0C);
+    AVS_UNIT_ASSERT_EQUAL_BYTES(&csr[163],
                                 "\x06\x08\x2A\x86\x48\xCE\x3D\x04\x03\x02");
     size_t signature_offset;
     if (has_additional_null_md) {
-        AVS_UNIT_ASSERT_EQUAL_BYTES(&csr[160], "\x05\x00");
-        signature_offset = 162;
+        AVS_UNIT_ASSERT_EQUAL_BYTES(&csr[173], "\x05\x00");
+        signature_offset = 175;
     } else {
-        signature_offset = 160;
+        signature_offset = 173;
     }
     AVS_UNIT_ASSERT_EQUAL(csr[signature_offset], 0x03);
     AVS_UNIT_ASSERT_EQUAL(csr[signature_offset + 1],
@@ -150,6 +157,7 @@ AVS_UNIT_TEST(avs_crypto_pki_ec, test_csr_create) {
                     + csr[signature_offset + 8 + csr[signature_offset + 6]],
             csr_size - signature_offset - 9);
 #undef TEST_CN
+#undef TEST_COUNTRY
 }
 
 AVS_UNIT_TEST(avs_crypto_pki_ec, test_csr_ext_create_no_key_id_or_key_usage) {

@@ -169,3 +169,19 @@ AVS_UNIT_TEST(stream_file, extensions_length) {
     AVS_UNIT_ASSERT_SUCCESS(avs_stream_cleanup(&stream));
     unlink(filename);
 }
+
+AVS_UNIT_TEST(stream_file, extensions_get_file_pointer) {
+    char filename[sizeof(TEMPLATE)];
+    char data[] = "TEST";
+    avs_stream_t *stream;
+    FILE *file;
+    AVS_UNIT_ASSERT_SUCCESS(make_temporary(filename));
+    AVS_UNIT_ASSERT_NOT_NULL(
+            (stream = avs_stream_file_create(filename, AVS_STREAM_FILE_WRITE)));
+    AVS_UNIT_ASSERT_SUCCESS(avs_stream_write(stream, data, sizeof(data)));
+    AVS_UNIT_ASSERT_SUCCESS(avs_stream_file_get_file_pointer(stream, &file));
+    avs_stream_file_t *stream_file = (avs_stream_file_t *) stream;
+    AVS_UNIT_ASSERT_TRUE(file == stream_file->fp);
+    AVS_UNIT_ASSERT_SUCCESS(avs_stream_cleanup(&stream));
+    unlink(filename);
+}

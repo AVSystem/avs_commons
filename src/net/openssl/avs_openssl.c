@@ -93,6 +93,8 @@ typedef struct {
     SSL *ssl;
     ssl_verify_mode_t verify_mode;
     avs_error_t bio_error;
+    bool bio_eof;
+    avs_error_t alert_error;
     avs_time_real_t next_deadline;
     avs_net_socket_type_t backend_type;
     avs_net_socket_t *backend_socket;
@@ -313,8 +315,7 @@ static avs_error_t get_dtls_overhead(ssl_socket_t *socket,
 static int avs_bio_write(BIO *bio, const char *data, int size) {
     ssl_socket_t *sock = (ssl_socket_t *) BIO_get_data(bio);
     if (!sock->backend_socket) {
-        // see receive_ssl() and dtls_timer_cb() for explanations
-        // why this might happen
+        // see dtls_timer_cb() for explanation why this might happen
         return -1;
     }
     if (!data || size < 0) {
@@ -368,8 +369,7 @@ static int avs_bio_read(BIO *bio, char *buffer, int size) {
     size_t read_bytes;
     int result;
     if (!sock->backend_socket) {
-        // see receive_ssl() and dtls_timer_cb() for explanations
-        // why this might happen
+        // see dtls_timer_cb() for explanation why this might happen
         return -1;
     }
     if (!buffer || size < 0) {
@@ -386,6 +386,9 @@ static int avs_bio_read(BIO *bio, char *buffer, int size) {
         result = -1;
     } else {
         result = (int) read_bytes;
+        if (!socket_is_datagram(sock) && size > 0 && read_bytes == 0) {
+            sock->bio_eof = true;
+        }
     }
     if (socket_is_datagram(sock)) {
         set_socket_timeout(sock->backend_socket, prev_timeout);
@@ -410,6 +413,8 @@ static long avs_bio_ctrl(BIO *bio, int command, long intarg, void *ptrarg) {
     (void) intarg;
     (void) ptrarg;
     switch (command) {
+    case BIO_CTRL_EOF:
+        return (long) sock->bio_eof;
     case BIO_CTRL_FLUSH:
         return 1;
 #        ifdef AVS_COMMONS_NET_WITH_DTLS
@@ -509,6 +514,7 @@ static int avs_bio_init(void) {
 static BIO *avs_bio_spawn(ssl_socket_t *socket) {
     BIO *bio = BIO_new(AVS_BIO);
     if (bio) {
+        socket->bio_eof = false;
         BIO_set_data(bio, socket);
     }
     return bio;
@@ -590,6 +596,7 @@ static avs_error_t ssl_handshake(ssl_socket_t *socket) {
         return err;
     }
     socket->bio_error = AVS_OK;
+    socket->alert_error = AVS_OK;
     int result;
     if (state_opt.state == AVS_NET_SOCKET_STATE_CONNECTED) {
 #    ifdef AVS_COMMONS_NET_WITH_TLS_SESSION_PERSISTENCE
@@ -618,7 +625,9 @@ static avs_error_t ssl_handshake(ssl_socket_t *socket) {
         return avs_errno(AVS_EBADF);
     }
     if (result <= 0) {
-        if (avs_is_err(socket->bio_error)) {
+        if (avs_is_err(socket->alert_error)) {
+            return socket->alert_error;
+        } else if (avs_is_err(socket->bio_error)) {
             return socket->bio_error;
         } else {
             return avs_errno(AVS_EPROTO);
@@ -627,18 +636,17 @@ static avs_error_t ssl_handshake(ssl_socket_t *socket) {
     return AVS_OK;
 }
 
-#    if !defined(AVS_COMMONS_WITH_AVS_CRYPTO_PSK) && !defined(SSL_set_app_data)
-/*
- * SSL_set_app_data is not available in some versions, but also not used
- * anywhere if PSK is not used.
- */
-#        define SSL_set_app_data(S, Arg) ((void) 0)
-/*
- * To be extra safe, make attempt to use SSL_get_app_data() deliberately
- * a compilation error in such case.
- */
-#        define SSL_get_app_data @ @ @ @ @
-#    endif
+static void ssl_info_callback(const SSL *ssl, int where, int ret) {
+    ssl_socket_t *socket = (ssl_socket_t *) SSL_get_app_data(ssl);
+    if ((where & SSL_CB_READ_ALERT) == SSL_CB_READ_ALERT) {
+        uint8_t level = (uint8_t) (ret >> 8);
+        uint8_t description = (uint8_t) ret;
+        socket->alert_error = avs_net_ssl_alert(level, description);
+        LOG(WARNING,
+            _("incoming alert_level = ") "%u" _(", alert_description = ") "%u",
+            level, description);
+    }
+}
 
 // NOTE: The code below uses the term "legacy ciphersuite" for ciphersuites as
 // defined by TLS 1.2 and below (which include the key exchange algorithm and
@@ -923,6 +931,7 @@ static avs_error_t start_ssl(ssl_socket_t *socket, const char *host) {
         return avs_errno(AVS_ENOMEM);
     }
     SSL_set_app_data(socket->ssl, socket);
+    SSL_set_info_callback(socket->ssl, ssl_info_callback);
 
     avs_error_t err;
     if (avs_is_err((err = fix_socket_ciphersuites(socket)))) {
@@ -1091,10 +1100,8 @@ static bool is_connection_id_resumed(ssl_socket_t *socket) {
 }
 
 static bool has_buffered_data(ssl_socket_t *socket) {
-    // NOTE: We're always returning false for DTLS, because this buffer is
-    // always exhausted for DTLS, see the code in receive_ssl().
-    return is_session_resumed(socket) && !socket_is_datagram(socket)
-           && SSL_pending(socket->ssl) > 0;
+    // FIXME: This only checks pending data in a single DTLS record (EMB#5887)
+    return is_ssl_started(socket) && SSL_pending(socket->ssl) > 0;
 }
 
 #    ifdef AVS_COMMONS_WITH_AVS_CRYPTO_PKI
@@ -1510,44 +1517,78 @@ static avs_error_t receive_ssl(avs_net_socket_t *socket_,
         (void *) socket, buffer, (unsigned long) buffer_length);
 
     errno = 0;
+    avs_error_t err = AVS_OK;
     socket->bio_error = AVS_OK;
+    socket->alert_error = AVS_OK;
+    ERR_clear_error();
     result = SSL_read(socket->ssl, buffer, (int) buffer_length);
+    int ssl_error =
+            result <= 0 ? SSL_get_error(socket->ssl, result) : SSL_ERROR_NONE;
     VALGRIND_MAKE_MEM_DEFINED_IF_ADDRESSABLE(&result, sizeof(result));
-    if (result < 0) {
+    if (result <= 0) {
         *out_bytes_received = 0;
-        return avs_is_ok(socket->bio_error) ? avs_errno(AVS_EPROTO)
-                                            : socket->bio_error;
     } else {
         VALGRIND_MAKE_MEM_DEFINED_IF_ADDRESSABLE(buffer, result);
         *out_bytes_received = (size_t) result;
         socket->bio_error = AVS_OK;
         if (socket_is_datagram(socket) && buffer_length > 0
                 && (size_t) result == buffer_length) {
-            // Check whether the message is truncated;
-            // Normally we could use SSL_pending(), but on some versions of
-            // OpenSSL, it is broken and always return 0 for DTLS; see
-            // https://github.com/openssl/openssl/issues/5478 for details.
-            // We resort to this hack of calling SSL_read() with actual network
-            // communication blocked.
-            avs_net_socket_t *backend_socket = socket->backend_socket;
-            socket->backend_socket = NULL;
-            do {
+            // Discard only the bytes left in the current application record.
+            int unread_bytes = SSL_pending(socket->ssl);
+            while (unread_bytes > 0) {
                 char truncation_buffer[TRUNCATION_BUFFER_SIZE];
-                if ((result = SSL_read(socket->ssl, truncation_buffer,
-                                       (int) sizeof(truncation_buffer)))
-                                > 0
-                        && avs_is_ok(socket->bio_error)) {
+                result = SSL_read(socket->ssl, truncation_buffer,
+                                  AVS_MIN(unread_bytes,
+                                          (int) sizeof(truncation_buffer)));
+                if (result <= 0) {
+                    if (avs_is_ok(socket->bio_error)) {
+                        socket->bio_error = avs_errno(AVS_EPROTO);
+                    }
+                    break;
+                }
+                unread_bytes -= result;
+                if (avs_is_ok(socket->bio_error)) {
                     LOG(WARNING, _("receive_ssl: message truncated"));
                     socket->bio_error = avs_errno(AVS_EMSGSIZE);
                 }
-            } while (result > 0);
-            socket->backend_socket = backend_socket;
+            }
             if (avs_is_err(socket->bio_error)) {
                 return socket->bio_error;
             }
         }
+        return AVS_OK;
     }
-    return AVS_OK;
+
+    if (socket->bio_error.category == AVS_ERRNO_CATEGORY
+            && socket->bio_error.code == AVS_ETIMEDOUT) {
+        LOG(TRACE, _("receive_ssl: timed out"));
+        return avs_errno(AVS_ETIMEDOUT);
+    }
+
+    if (ssl_error == SSL_ERROR_ZERO_RETURN) {
+        return AVS_OK;
+    }
+
+    if (ssl_error == SSL_ERROR_SSL) {
+        unsigned long error = ERR_peek_error();
+        // Match Mbed TLS: transport EOF is a successful zero-byte receive.
+        if (ERR_GET_LIB(error) == ERR_LIB_SSL
+                && ERR_GET_REASON(error)
+                               == SSL_R_UNEXPECTED_EOF_WHILE_READING) {
+            return AVS_OK;
+        }
+    }
+
+    if (avs_is_err(socket->alert_error)) {
+        err = socket->alert_error;
+    } else if (avs_is_err(socket->bio_error)) {
+        err = socket->bio_error;
+    } else {
+        err = avs_errno(AVS_EPROTO);
+    }
+    LOG(ERROR, _("receive failed: ") "%d", result);
+    LOG(ERROR, _("receive_ssl: error: ") "%d", ssl_error);
+    return err;
 }
 
 static avs_error_t cleanup_ssl(avs_net_socket_t **socket_) {

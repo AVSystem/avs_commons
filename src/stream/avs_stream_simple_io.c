@@ -144,6 +144,16 @@ avs_stream_simple_input_create(avs_simple_io_stream_reader_t *reader,
     return avs_stream_simple_io_create(NULL, reader, context);
 }
 
+avs_error_t avs_stream_simple_get_context(avs_stream_t *stream,
+                                          void **out_ctx) {
+    if (!stream || !out_ctx) {
+        return avs_errno(AVS_EINVAL);
+    }
+
+    *out_ctx = ((simple_io_stream_t *) stream)->context;
+    return AVS_OK;
+}
+
 #    ifdef AVS_UNIT_TESTING
 #        include "tests/stream/test_stream_simple_io.c"
 #    endif

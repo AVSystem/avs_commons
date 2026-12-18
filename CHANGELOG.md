@@ -1,5 +1,25 @@
 # Changelog
 
+## avs_commons 6.0.0 (December 18th, 2026)
+
+### BREAKING CHANGES
+
+* Persistence functions now return an error when passed a NULL value or buffer
+pointer, even for zero-length byte sequences.
+
+### Features
+
+* Added `avs_stream_simple_get_context()` to retrieve the context passed to a
+  simple input or output stream constructor.
+* Added `avs_stream_file_get_file_pointer()`, which provides access to the
+  underlying `FILE *` for flushing buffered data and performing platform-specific
+  file synchronization.
+
+### Bugfixes
+
+* Fixed ASN.1 encoding of the countryName (C) attribute in generated Certificate
+  Signing Requests (CSRs) to use PrintableString instead of UTF8String.
+
 ## avs_commons 5.9.0 (September 18th, 2026)
 
 ### Improvements

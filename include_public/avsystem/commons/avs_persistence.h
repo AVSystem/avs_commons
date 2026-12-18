@@ -41,6 +41,7 @@ struct avs_persistence_context_vtable_struct;
 typedef struct avs_persistence_context_struct {
     const struct avs_persistence_context_vtable_struct *vtable;
     avs_stream_t *stream;
+    uint32_t checksum;
 } avs_persistence_context_t;
 
 typedef enum {
@@ -110,7 +111,7 @@ avs_persistence_direction(avs_persistence_context_t *ctx);
 /**
  * Performs operation (depending on the @p ctx) on bool.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -147,7 +148,7 @@ avs_error_t avs_persistence_bool(avs_persistence_context_t *ctx, bool *value);
  * @endcode
  *
  * @param ctx           Context that determines actual operation.
- * @param buffer        Pointer to the user-allocated buffer or NULL.
+ * @param buffer        Non-NULL pointer to the user-allocated buffer.
  * @param buffer_size   Size of the user-allocated buffer or 0.
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
@@ -159,7 +160,7 @@ avs_error_t avs_persistence_bytes(avs_persistence_context_t *ctx,
 /**
  * Performs operation (depending on the @p ctx) on uint8_t.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -168,7 +169,7 @@ avs_error_t avs_persistence_u8(avs_persistence_context_t *ctx, uint8_t *value);
 /**
  * Performs operation (depending on the @p ctx) on uint16_t.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -178,7 +179,7 @@ avs_error_t avs_persistence_u16(avs_persistence_context_t *ctx,
 /**
  * Performs operation (depending on the @p ctx) on uint32_t.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -188,7 +189,7 @@ avs_error_t avs_persistence_u32(avs_persistence_context_t *ctx,
 /**
  * Performs operation (depending on the @p ctx) on uint64_t.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -198,7 +199,7 @@ avs_error_t avs_persistence_u64(avs_persistence_context_t *ctx,
 /**
  * Performs operation (depending on the @p ctx) on int8_t.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -207,7 +208,7 @@ avs_error_t avs_persistence_i8(avs_persistence_context_t *ctx, int8_t *value);
 /**
  * Performs operation (depending on the @p ctx) on int16_t.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -216,7 +217,7 @@ avs_error_t avs_persistence_i16(avs_persistence_context_t *ctx, int16_t *value);
 /**
  * Performs operation (depending on the @p ctx) on int32_t.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -225,7 +226,7 @@ avs_error_t avs_persistence_i32(avs_persistence_context_t *ctx, int32_t *value);
 /**
  * Performs operation (depending on the @p ctx) on int64_t.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -234,7 +235,7 @@ avs_error_t avs_persistence_i64(avs_persistence_context_t *ctx, int64_t *value);
 /**
  * Performs operation (depending on the @p ctx) on float.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -243,7 +244,7 @@ avs_error_t avs_persistence_float(avs_persistence_context_t *ctx, float *value);
 /**
  * Performs operation (depending on the @p ctx) on double.
  * @param ctx   context that determines the actual operation
- * @param value pointer of value passed to the underlying operation
+ * @param value Non-NULL pointer of value passed to the underlying operation
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -270,7 +271,8 @@ avs_error_t avs_persistence_sized_buffer(avs_persistence_context_t *ctx,
  * null-terminated string variable.
  *
  * @param ctx        context that determines the actual operation
- * @param string_ptr pointer to a heap-allocated null-terminated string variable
+ * @param string_ptr pointer to a heap-allocated null-terminated string
+ *                   variable
  * @returns @ref AVS_OK for success, or an error condition for which the
  *          operation failed.
  */
@@ -497,6 +499,29 @@ avs_error_t avs_persistence_version(avs_persistence_context_t *ctx,
                                     uint8_t *version_number,
                                     const uint8_t *supported_versions,
                                     size_t supported_versions_count);
+
+/**
+ * Returns the CRC-32 checksum of the data processed by the persistence context.
+ *
+ * The checksum is calculated incrementally over the serialized representation
+ * of data stored or restored using the given context, including metadata such
+ * as buffer sizes and collection element counts.
+ *
+ * The checksum is only valid if all persistence operations performed using
+ * the context have succeeded. If a write operation fails, the checksum may
+ * include data that was not successfully written to the stream. If a read
+ * operation fails, data partially read from the stream will not be included
+ * in the checksum. Therefore, the checksum must not be relied upon after
+ * any persistence operation has failed.
+ *
+ * Calling this function does not reset or modify the checksum, so subsequent
+ * persistence operations continue updating it.
+ *
+ * @param ctx Persistence context used for storing or restoring data.
+ *
+ * @returns CRC-32 checksum of the data processed so far.
+ */
+uint32_t avs_persistence_get_checksum(avs_persistence_context_t *ctx);
 
 #ifdef __cplusplus
 }

@@ -86,6 +86,25 @@ avs_stream_t *
 avs_stream_simple_input_create(avs_simple_io_stream_reader_t *reader,
                                void *context);
 
+/**
+ * Retrieves the context passed to the simple stream constructor.
+ *
+ * The returned pointer is the same value that was passed as @c context to the
+ * constructor. The stream does not own the context, so the application shall
+ * keep it alive while the stream callbacks may use it.
+ * The caller shall pass a stream created by
+ * @ref avs_stream_simple_input_create or
+ * @ref avs_stream_simple_output_create.
+ *
+ * @param stream   Simple input or output stream. Must not be NULL.
+ * @param out_ctx  Pointer to a variable receiving the context. Must not be
+ *                 NULL. On error, the variable remains unchanged.
+ *
+ * @returns @ref AVS_OK on success, or avs_errno(AVS_EINVAL) if either
+ *          argument is NULL.
+ */
+avs_error_t avs_stream_simple_get_context(avs_stream_t *stream, void **out_ctx);
+
 #ifdef __cplusplus
 }
 #endif

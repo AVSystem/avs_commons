@@ -63,6 +63,46 @@ AVS_UNIT_TEST(stream_simple_io, init) {
     AVS_UNIT_ASSERT_SUCCESS(avs_stream_cleanup(&stream));
 }
 
+AVS_UNIT_TEST(stream_simple_io, get_context) {
+    stream_ctx_t ctx;
+    void *context = NULL;
+    avs_stream_t *stream = avs_stream_simple_output_create(writer, &ctx);
+    AVS_UNIT_ASSERT_NOT_NULL(stream);
+    AVS_UNIT_ASSERT_SUCCESS(avs_stream_simple_get_context(stream, &context));
+    AVS_UNIT_ASSERT_TRUE(context == &ctx);
+    AVS_UNIT_ASSERT_SUCCESS(avs_stream_cleanup(&stream));
+
+    stream = avs_stream_simple_input_create(reader, &ctx);
+    AVS_UNIT_ASSERT_NOT_NULL(stream);
+    context = NULL;
+    AVS_UNIT_ASSERT_SUCCESS(avs_stream_simple_get_context(stream, &context));
+    AVS_UNIT_ASSERT_TRUE(context == &ctx);
+    AVS_UNIT_ASSERT_SUCCESS(avs_stream_cleanup(&stream));
+
+    // A NULL context is a valid value supplied by the stream creator.
+    stream = avs_stream_simple_output_create(writer, NULL);
+    AVS_UNIT_ASSERT_NOT_NULL(stream);
+    context = &ctx;
+    AVS_UNIT_ASSERT_SUCCESS(avs_stream_simple_get_context(stream, &context));
+    AVS_UNIT_ASSERT_NULL(context);
+    AVS_UNIT_ASSERT_SUCCESS(avs_stream_cleanup(&stream));
+}
+
+AVS_UNIT_TEST(stream_simple_io, get_context_invalid_args) {
+    stream_ctx_t ctx;
+    void *context = &ctx;
+    avs_stream_t *stream = avs_stream_simple_output_create(writer, &ctx);
+    AVS_UNIT_ASSERT_NOT_NULL(stream);
+
+    avs_error_t err = avs_stream_simple_get_context(NULL, &context);
+    AVS_UNIT_ASSERT_EQUAL(err.code, AVS_EINVAL);
+    AVS_UNIT_ASSERT_TRUE(context == &ctx);
+
+    err = avs_stream_simple_get_context(stream, NULL);
+    AVS_UNIT_ASSERT_EQUAL(err.code, AVS_EINVAL);
+    AVS_UNIT_ASSERT_SUCCESS(avs_stream_cleanup(&stream));
+}
+
 AVS_UNIT_TEST(stream_simple_io, write_some_equal_to_memory_size) {
     stream_ctx_t ctx;
     avs_stream_t *stream = setup_output_stream(&ctx);

@@ -52,6 +52,12 @@ AVS_STATIC_ASSERT(sizeof(avs_crypto_certificate_chain_info_t)
  * Creates certificate chain descriptor used later on to load certificate from
  * the engine.
  *
+ * @note Custom engine implementations must handle communication errors with
+ *       the hardware security module and perform any necessary retransmissions
+ *       within the function that loads or appends certificates.
+ *       Return an error only if the failure is permanent or all internal
+ *       retries have been exhausted.
+ *
  * @param query  A query passed to the engine to get the certs
  *
  * @returns A config needed to load certificate chain from the engine.
@@ -358,6 +364,12 @@ AVS_STATIC_ASSERT(sizeof(avs_crypto_private_key_info_t)
 /**
  * Creates private key descriptor used later on to load private key from the
  * engine.
+ *
+ * @note Custom engine implementations must handle communication errors with
+ *       the hardware security module and perform any necessary retransmissions
+ *       within the function that loads the private key.
+ *       Return an error only if the failure is permanent or all internal
+ *       retries have been exhausted.
  *
  * @param query  A query passed to the engine to get the key
  *
@@ -760,6 +772,17 @@ avs_error_t avs_crypto_pki_ec_gen(avs_crypto_prng_ctx_t *prng_ctx,
  * from it) suitable for use with elliptic curve cryptography, using a hardware
  * security engine.
  *
+ * @note Custom engine implementations must handle communication errors with
+ *       the hardware security module and perform any necessary retransmissions
+ *       within this function. Return an error only if the failure is permanent
+ *       or all internal retries have been exhausted.
+ *
+ * @note If an object already exists under the specified query, it is
+ *       overwritten rather than causing the operation to fail.
+ *       The target state is undefined until this function returns success.
+ *       This applies to errors and interruptions, such as a device reset
+ *       or power loss.
+ *
  * @param query Engine-specific query string (e.g. a PKCS#11 URI) of the keys.
  */
 avs_error_t avs_crypto_pki_engine_key_gen(const char *query);
@@ -767,6 +790,17 @@ avs_error_t avs_crypto_pki_engine_key_gen(const char *query);
 /**
  * Stores a private key (in a form that allows deriving the public key from it)
  * given as @ref avs_crypto_private_key_info_t in a hardware security engine.
+ *
+ * @note Custom engine implementations must handle communication errors with
+ *       the hardware security module and perform any necessary retransmissions
+ *       within this function. Return an error only if the failure is permanent
+ *       or all internal retries have been exhausted.
+ *
+ * @note If an object already exists under the specified query, it is
+ *       overwritten rather than causing the operation to fail.
+ *       The target state is undefined until this function returns success.
+ *       This applies to errors and interruptions, such as a device reset
+ *       or power loss.
  *
  * @param query    Engine-specific query string (e.g. a PKCS#11 URI) of the
  *                 keys.
@@ -781,16 +815,19 @@ avs_crypto_pki_engine_key_store(const char *query,
                                 avs_crypto_prng_ctx_t *prng_ctx);
 
 /**
- * Removes a private key and the corresponding public key from a hardware
- * security engine.
- *
- * @param query Engine-specific query string (e.g. a PKCS#11 URI) of the keys.
- */
-avs_error_t avs_crypto_pki_engine_key_rm(const char *query);
-
-/**
  * Stores an X.509 certificate given as @ref avs_crypto_certificate_chain_info_t
  * in a hardware security engine.
+ *
+ * @note Custom engine implementations must handle communication errors with
+ *       the hardware security module and perform any necessary retransmissions
+ *       within this function. Return an error only if the failure is permanent
+ *       or all internal retries have been exhausted.
+ *
+ * @note If an object already exists under the specified query, it is
+ *       overwritten rather than causing the operation to fail.
+ *       The target state is undefined until this function returns success.
+ *       This applies to errors and interruptions, such as a device reset
+ *       or power loss.
  *
  * @param query     Engine-specific query string (e.g. a PKCS#11 URI) of the
  *                  certificate.
@@ -803,13 +840,6 @@ avs_error_t avs_crypto_pki_engine_certificate_store(
         const char *query,
         const avs_crypto_certificate_chain_info_t *cert_info);
 
-/**
- * Removes an X.509 certificate from a hardware security engine.
- *
- * @param query Engine-specific query string (e.g. a PKCS#11 URI) of the
- *              certificate.
- */
-avs_error_t avs_crypto_pki_engine_certificate_rm(const char *query);
 #    endif // AVS_COMMONS_WITH_AVS_CRYPTO_PKI_ENGINE
 
 /**

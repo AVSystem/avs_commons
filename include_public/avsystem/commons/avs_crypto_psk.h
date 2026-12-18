@@ -160,6 +160,12 @@ avs_crypto_psk_key_info_persistence(avs_persistence_context_t *ctx,
  * Creates pre-shared key descriptor used later on to load pre-shared key from
  * the engine.
  *
+ * @note Custom engine implementations must handle communication errors with
+ *       the hardware security module and perform any necessary retransmissions
+ *       within the function that loads the key.
+ *       Return an error only if the failure is permanent or all internal
+ *       retries have been exhausted.
+ *
  * @param query  A query passed to the engine to get the key
  *
  * @returns A config needed to load the key from the engine.
@@ -171,6 +177,17 @@ avs_crypto_psk_key_info_from_engine(const char *query);
  * Stores a PSK key given as @ref avs_crypto_psk_key_info_t in a hardware
  * security engine.
  *
+ * @note Custom engine implementations must handle communication errors with
+ *       the hardware security module and perform any necessary retransmissions
+ *       within this function. Return an error only if the failure is permanent
+ *       or all internal retries have been exhausted.
+ *
+ * @note If an object already exists under the specified query, it is
+ *       overwritten rather than causing the operation to fail.
+ *       The target state is undefined until this function returns success.
+ *       This applies to errors and interruptions, such as a device reset
+ *       or power loss.
+ *
  * @param query    Engine-specific query string (e.g. a PKCS#11 URI) of the key.
  *
  * @param key_info Reference to a key to store.
@@ -180,15 +197,14 @@ avs_crypto_psk_engine_key_store(const char *query,
                                 const avs_crypto_psk_key_info_t *key_info);
 
 /**
- * Removes a PSK key from a hardware security engine.
- *
- * @param query Engine-specific query string (e.g. a PKCS#11 URI) of the key.
- */
-avs_error_t avs_crypto_psk_engine_key_rm(const char *query);
-
-/**
  * Creates pre-shared key identity descriptor used later on to load pre-shared
  * key identity from the engine.
+ *
+ * @note Custom engine implementations must handle communication errors with
+ *       the hardware security module and perform any necessary retransmissions
+ *       within the function that loads the identity.
+ *       Return an error only if the failure is permanent or all internal
+ *       retries have been exhausted.
  *
  * @param query  A query passed to the engine to get the identity
  *
@@ -201,6 +217,17 @@ avs_crypto_psk_identity_info_from_engine(const char *query);
  * Stores a PSK identity given as @ref avs_crypto_psk_identity_info_t in a
  * hardware security engine.
  *
+ * @note Custom engine implementations must handle communication errors with
+ *       the hardware security module and perform any necessary retransmissions
+ *       within this function. Return an error only if the failure is permanent
+ *       or all internal retries have been exhausted.
+ *
+ * @note If an object already exists under the specified query, it is
+ *       overwritten rather than causing the operation to fail.
+ *       The target state is undefined until this function returns success.
+ *       This applies to errors and interruptions, such as a device reset
+ *       or power loss.
+ *
  * @param query    Engine-specific query string (e.g. a PKCS#11 URI) of the
  *                 identity.
  *
@@ -209,13 +236,6 @@ avs_crypto_psk_identity_info_from_engine(const char *query);
 avs_error_t avs_crypto_psk_engine_identity_store(
         const char *query, const avs_crypto_psk_identity_info_t *identity_info);
 
-/**
- * Removes a PSK identity from a hardware security engine.
- *
- * @param query Engine-specific query string (e.g. a PKCS#11 URI) of the
- * identity.
- */
-avs_error_t avs_crypto_psk_engine_identity_rm(const char *query);
 #endif // AVS_COMMONS_WITH_AVS_CRYPTO_PSK_ENGINE
 
 #ifdef __cplusplus

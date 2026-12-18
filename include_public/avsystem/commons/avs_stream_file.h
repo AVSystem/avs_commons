@@ -29,10 +29,12 @@ typedef avs_error_t (*avs_stream_file_length_t)(avs_stream_t *stream,
                                                 avs_off_t *out_length);
 typedef avs_error_t (*avs_stream_file_seek_t)(avs_stream_t *stream,
                                               avs_off_t offset_from_start);
+typedef FILE *(*avs_stream_file_get_file_pointer_t)(avs_stream_t *stream);
 
 typedef struct {
     avs_stream_file_length_t length;
     avs_stream_file_seek_t seek;
+    avs_stream_file_get_file_pointer_t get_file_pointer;
 } avs_stream_v_table_extension_file_t;
 
 /**
@@ -72,6 +74,25 @@ static inline avs_error_t avs_stream_file_offset(avs_stream_t *stream,
  */
 avs_error_t avs_stream_file_seek(avs_stream_t *stream,
                                  avs_off_t offset_from_start);
+
+/**
+ * Retrieves the underlying FILE pointer for file synchronization.
+ *
+ * The returned pointer shall only be used for flushing and synchronizing
+ * the underlying file.
+ *
+ * The pointer is owned by @p stream and remains valid until the stream is
+ * closed. The caller must not close or reopen the FILE stream, or close
+ * its underlying file descriptor.
+ *
+ * @param stream            file stream pointer
+ * @param out_fstream       Pointer to a variable receiving the underlying FILE
+ *                          pointer. Must not be NULL.
+ * @returns @ref AVS_OK for success, or an error condition for which the
+ *          operation failed.
+ */
+avs_error_t avs_stream_file_get_file_pointer(avs_stream_t *stream,
+                                             FILE **out_fstream);
 
 #define AVS_STREAM_FILE_READ 0x01
 #define AVS_STREAM_FILE_WRITE 0x02
